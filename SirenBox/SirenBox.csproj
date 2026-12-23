@@ -19,5 +19,7 @@
     <EmbeddedResource Include="Resources\Opcodes\*.txt" LogicalName="SirenBox.Opcodes.%(Filename)%(Extension)" />
     <!-- 跳跳乐 27 关提前算好的路线图和手工修正，见 docs/自动跳跳乐.md。 -->
     <Content Include="Resources\Leap\*" Link="Data\Leap\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 插件安装器里显示的图标，Dalamud 会读插件目录下的 images/icon.png。icon.svg 是源文件，不打包。 -->
+    <Content Include="images\icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
