@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FF5F8F"/><stop offset="1" stop-color="#DF4478"/>
+    </linearGradient>
+    <clipPath id="stem"><path d="M148 400C148 310 246 290 226 190L286 184C300 270 360 310 352 400Z"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#bg)"/>
+  <!-- box interior -->
+  <path d="M112 318H400V380H112Z" fill="#4B4852"/>
+  <!-- tail stem with one scalloped scale band -->
+  <g clip-path="url(#stem)">
+    <rect x="130" y="170" width="240" height="230" fill="#FFF"/>
+    <path d="M126 262q33 46 66 0q33 46 66 0q33 46 66 0q33 46 66 0V420H126Z" fill="#FFA9C4"/>
+    <path d="M93 310q33 46 66 0q33 46 66 0q33 46 66 0q33 46 66 0q33 46 66 0V420H93Z" fill="#FFF"/>
+  </g>
+  <!-- fluke: upswept lobes, outward pointed tips, centre notch -->
+  <path transform="translate(256 178) rotate(-7) scale(.91 .95) translate(-256 -170)" d="M256 142C274 98 318 92 362 92C400 92 428 82 450 64C462 56 474 62 472 76C462 166 384 226 286 226H226C128 226 50 166 40 76C38 62 50 56 62 64C84 82 112 92 150 92C194 92 238 98 256 142Z" fill="#FFF"/>
+  <!-- bubbles, grouped on one side so they never read as eyes -->
+  <circle cx="392" cy="262" r="25" fill="#FFF"/>
+  <circle cx="442" cy="212" r="16" fill="#FFF"/>
+  <!-- box -->
+  <path d="M110 334L64 374M402 334L448 374" stroke="#F29D1D" stroke-width="40" stroke-linecap="round"/>
+  <path d="M96 346H416V430Q416 462 384 462H128Q96 462 96 430Z" fill="#F29D1D"/>
+</svg>
