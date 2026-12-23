@@ -72,6 +72,10 @@ public sealed class Plugin : IDalamudPlugin
         }
 
         SyncPopOuts();
+        Shell.IsOpen = Config.MainWindowOpen;
+
+        // 窗口只在玩家自己关掉、进 GPose、或游戏隐藏 UI 时才不显示；过场动画里照常显示。
+        PluginInterface.UiBuilder.DisableCutsceneUiHide = true;
 
         Framework.Update += OnUpdate;
         PluginInterface.UiBuilder.Draw += OnDraw;

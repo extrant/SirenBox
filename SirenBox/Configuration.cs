@@ -21,6 +21,9 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>每个模块上次看的标签页。</summary>
     public Dictionary<string, int> ModulePages { get; set; } = [];
 
+    /// <summary>主窗口是不是开着。只有玩家自己关掉才会变成 false，重载插件或重启游戏后照原样恢复。</summary>
+    public bool MainWindowOpen { get; set; }
+
     /// <summary>最小化：只剩顶上一条状态栏。</summary>
     public bool Minimized { get; set; }
 

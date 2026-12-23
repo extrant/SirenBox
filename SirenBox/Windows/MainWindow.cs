@@ -81,6 +81,19 @@ public sealed class MainWindow : Window
     {
         appear = 0f;
         clampOnOpen = true;
+        RememberOpen(true);
+    }
+
+    public override void OnClose() => RememberOpen(false);
+
+    /// <summary>记住主窗口开着还是关着，重载插件或重启游戏后照原样恢复。</summary>
+    private void RememberOpen(bool open)
+    {
+        if (Config.MainWindowOpen == open)
+            return;
+
+        Config.MainWindowOpen = open;
+        Config.Save();
     }
 
     public override void PreDraw()
