@@ -67,6 +67,17 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>自动完成时两次点击之间至少隔多久（在上一下的动画结束之后再算）。</summary>
     public int InnAutoDelayMs { get; set; } = 60;
 
+    // ---------------------------------------------------------------- 自动跳跳乐
+
+    /// <summary>人在金碟游乐场时，跳跳乐机遇一开放就走去报名并进场。会自己走动，所以默认关闭。</summary>
+    public bool LeapAutoJoin { get; set; }
+
+    /// <summary>进入跳跳乐后自动开跑。</summary>
+    public bool LeapAutoStart { get; set; } = true;
+
+    /// <summary>自动跑完后直接退出成绩窗口，不等 60 秒。</summary>
+    public bool LeapAutoLeave { get; set; } = true;
+
     /// <summary>自动任务模块已删除：清掉它留下的页面、开关和弹出状态。</summary>
     public void Migrate()
     {

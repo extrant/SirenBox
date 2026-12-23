@@ -1,13 +1,15 @@
 <Project Sdk="Dalamud.CN.NET.Sdk/15.0.0">
   <PropertyGroup>
     <Version>0.2.0.0</Version>
-    <Description>SirenBox: a box of fun FFXIV utilities (Gold Saucer arcade, inn toy box).</Description>
+    <Description>SirenBox: a box of fun FFXIV utilities (Gold Saucer arcade, Leap of Faith, inn toy box).</Description>
     <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
     <IsPackable>false</IsPackable>
     <TargetFramework>net10.0-windows7.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- 跳跳乐的路线计算很吃 CPU，调试版不优化会慢好几倍。 -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="SirenBox.json">
@@ -15,5 +17,7 @@
     </Content>
     <!-- 每个游戏版本一份 opcode 表，文件名就是游戏版本号。 -->
     <EmbeddedResource Include="Resources\Opcodes\*.txt" LogicalName="SirenBox.Opcodes.%(Filename)%(Extension)" />
+    <!-- 跳跳乐 27 关提前算好的路线图和手工修正，见 docs/自动跳跳乐.md。 -->
+    <Content Include="Resources\Leap\*" Link="Data\Leap\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

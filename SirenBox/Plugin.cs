@@ -29,6 +29,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IChatGui Chat { get; private set; } = null!;
     [PluginService] public static ICondition Condition { get; private set; } = null!;
     [PluginService] public static IClientState ClientState { get; private set; } = null!;
+    [PluginService] public static IGameConfig GameConfig { get; private set; } = null!;
     [PluginService] public static IGameGui GameGui { get; private set; } = null!;
     [PluginService] public static IAetheryteList Aetherytes { get; private set; } = null!;
     [PluginService] public static INotificationManager Notifications { get; private set; } = null!;
@@ -56,6 +57,7 @@ public sealed class Plugin : IDalamudPlugin
         Modules =
         [
             new ArcadeModule(this),
+            new LeapModule(this),
             new InnModule(this),
         ];
 
