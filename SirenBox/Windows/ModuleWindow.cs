@@ -25,6 +25,9 @@ public sealed class ModuleWindow : Window
     {
         this.plugin = plugin;
         this.module = module;
+
+        // Esc 不关窗口，只能点关闭按钮或用命令关。
+        RespectCloseHotkey = false;
         Flags = ImGuiWindowFlags.NoTitleBar
               | ImGuiWindowFlags.NoBackground
               | ImGuiWindowFlags.AlwaysAutoResize

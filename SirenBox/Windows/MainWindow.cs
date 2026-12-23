@@ -39,6 +39,9 @@ public sealed class MainWindow : Window
         : base("SirenBox##main")
     {
         this.plugin = plugin;
+
+        // Esc 不关窗口，只能点关闭按钮或用命令关。
+        RespectCloseHotkey = false;
         Flags = ImGuiWindowFlags.NoTitleBar
               | ImGuiWindowFlags.NoBackground
               | ImGuiWindowFlags.AlwaysAutoResize
