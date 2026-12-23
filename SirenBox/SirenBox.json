@@ -11,7 +11,6 @@
   "CanUnloadAsync": false,
   "LoadPriority": 0,
   "Punchline": "好玩的小功能合集：金碟街机、自动跳跳乐、旅馆玩具箱。",
-  "IconUrl": "https://raw.githubusercontent.com/extrant/SirenBox/main/SirenBox/images/icon.png",
   "Tags": ["Gold Saucer", "Mini Game", "Seasonal", "Utility"],
   "AcceptsFeedback": false
 }
