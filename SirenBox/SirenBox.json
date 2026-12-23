@@ -2,7 +2,7 @@
   "Author": "Siren",
   "Name": "SirenBox",
   "InternalName": "SirenBox",
-  "AssemblyVersion": "0.2.0.0",
+  "AssemblyVersion": "0.2.1.0",
   "Description": "SirenBox：把各种好玩的小功能装进一个盒子。\n· 金碟街机：发包完成抓球机、重击伽美什、强袭水晶塔、怪物投篮，孤树无援 / 矿脉探索求解\n· 自动跳跳乐：读出全部奖牌、规划路线并自动跳完，可在机遇开放时自动报名\n· 旅馆玩具箱：数字推盘最短解、神经衰弱全图提示，都能自动完成\n每个模块都能单独开关、弹出成独立小窗口。命令 /sirenbox（/sbox）。",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
