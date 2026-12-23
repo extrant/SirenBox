@@ -50,7 +50,7 @@ public sealed class Autopilot : IDisposable
 
     /// <summary>离奖牌这么近时停下来等确认：跑着穿过判定圈太快，游戏不一定记上。</summary>
     private const float HoldReach = 0.4f;
-    private const double HoldSeconds = 1.5;
+    private const double HoldSeconds = 0.5;
 
     /// <summary>一次都没确认过，却已经这么多次没拿到，说明持有数本身没在更新。</summary>
     private const int MaxUnconfirmed = 2;
