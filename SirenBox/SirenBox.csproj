@@ -1,0 +1,19 @@
+<Project Sdk="Dalamud.CN.NET.Sdk/15.0.0">
+  <PropertyGroup>
+    <Version>0.2.0.0</Version>
+    <Description>SirenBox: a box of fun FFXIV utilities (Gold Saucer arcade, inn toy box).</Description>
+    <PackageLicenseExpression>AGPL-3.0-or-later</PackageLicenseExpression>
+    <IsPackable>false</IsPackable>
+    <TargetFramework>net10.0-windows7.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="SirenBox.json">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+    <!-- 每个游戏版本一份 opcode 表，文件名就是游戏版本号。 -->
+    <EmbeddedResource Include="Resources\Opcodes\*.txt" LogicalName="SirenBox.Opcodes.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

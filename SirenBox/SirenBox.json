@@ -1,0 +1,16 @@
+{
+  "Author": "Siren",
+  "Name": "SirenBox",
+  "InternalName": "SirenBox",
+  "AssemblyVersion": "0.2.0.0",
+  "Description": "SirenBox：把各种好玩的小功能装进一个盒子。\n· 金碟街机：发包完成抓球机、重击伽美什、强袭水晶塔、怪物投篮，孤树无援 / 矿脉探索求解\n· 旅馆玩具箱：数字推盘最短解、神经衰弱全图提示，都能自动完成\n每个模块都能单独开关、弹出成独立小窗口。命令 /sirenbox（/sbox）。",
+  "ApplicableVersion": "any",
+  "DalamudApiLevel": 15,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "LoadPriority": 0,
+  "Punchline": "好玩的小功能合集：金碟街机、旅馆玩具箱。",
+  "Tags": ["Gold Saucer", "Mini Game", "Seasonal", "Utility"],
+  "AcceptsFeedback": false
+}
