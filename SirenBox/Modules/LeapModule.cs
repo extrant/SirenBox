@@ -235,7 +235,9 @@ public sealed class LeapModule : Module
             var tier = trophy.Tier switch { TrophyTier.Gold => "金奖牌", TrophyTier.Silver => "银奖牌", _ => "铜奖牌" };
             var place = order.IndexOf(index);
             var (text, color) = autopilot.Collected.Contains(index) ? ("已拿到", Theme.Good)
+                : autopilot.Pending.Contains(index) ? ("等待确认", Theme.Text)
                 : place >= 0 ? ($"第 {place + 1} 个去拿", Theme.Text)
+                : autopilot.Missed.Contains(index) ? ("没记上", Theme.Warn)
                 : (autopilot.Route is null ? "还没规划" : "这次不拿", Theme.Muted);
             Ui.KeyValue(tier, text, color);
         }

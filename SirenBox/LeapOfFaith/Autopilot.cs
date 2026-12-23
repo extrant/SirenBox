@@ -44,6 +44,19 @@ public sealed class Autopilot : IDisposable
     private const float GateReach = 25f;
     private const float PickupTolerance = 0.45f;
     private const float PickupHeight = 0.95f;
+
+    /// <summary>碰到奖牌后，这么久游戏还没记上就算没拿到。</summary>
+    private const double ConfirmSeconds = 3;
+
+    /// <summary>离奖牌这么近时停下来等确认：跑着穿过判定圈太快，游戏不一定记上。</summary>
+    private const float HoldReach = 0.4f;
+    private const double HoldSeconds = 1.5;
+
+    /// <summary>一次都没确认过，却已经这么多次没拿到，说明持有数本身没在更新。</summary>
+    private const int MaxUnconfirmed = 2;
+
+    /// <summary>跑完再回去拿，除了 <see cref="ReserveSeconds"/> 还要多出这些时间；不然重新规划会因为时间不够直接停掉，连宝箱都开不了。</summary>
+    private const float ReturnSeconds = 15f;
     private const float ChestReach = 8f;
     private const float DefaultSpeed = 6f;
     private const float JogSpeed = 7.2f;
@@ -65,6 +78,28 @@ public sealed class Autopilot : IDisposable
     private readonly Stopwatch chestClock = new();
     private readonly Stopwatch still = Stopwatch.StartNew();
     private readonly HashSet<int> collected = [];
+    private readonly Stopwatch verifyClock = new();
+
+    /// <summary>碰到了、等游戏确认的奖牌，以及碰到的时刻。</summary>
+    private readonly Dictionary<int, double> pending = [];
+
+    /// <summary>碰过但游戏没记上的。</summary>
+    private readonly HashSet<int> missed = [];
+
+    /// <summary>已经专门回去拿过一次的。</summary>
+    private readonly HashSet<int> retried = [];
+
+    /// <summary>人还在判定范围里的；没记上之后要先离开再碰到才算再试一次，不然会一直停在原地。</summary>
+    private readonly HashSet<int> inside = [];
+    private (int Gold, int Silver, int Bronze)? lastHeld;
+    private (int Trophy, double Since)? holding;
+    private bool verifying;
+    private bool positionLogged;
+    private int confirmedCount;
+    private int missedCount;
+    private bool replanDue;
+    private double plannedAt;
+    private int returns;
     private Task<PackedCourse?>? packing;
     private Task<RoutePlanner>? building;
     private Task<Route?>? planning;
@@ -97,6 +132,12 @@ public sealed class Autopilot : IDisposable
 
     public IReadOnlySet<int> Collected => collected;
 
+    /// <summary>碰到了、正在等游戏确认的奖牌。</summary>
+    public IReadOnlyCollection<int> Pending => pending.Keys;
+
+    /// <summary>碰过但游戏没记上的奖牌。</summary>
+    public IReadOnlySet<int> Missed => missed;
+
     public int Failures => failures;
 
     /// <summary>优先用游戏里的倒计时；读不到时按进场时间推算。</summary>
@@ -124,6 +165,20 @@ public sealed class Autopilot : IDisposable
 
         Completed = false;
         collected.Clear();
+        pending.Clear();
+        missed.Clear();
+        retried.Clear();
+        inside.Clear();
+        lastHeld = null;
+        holding = null;
+        verifying = true;
+        positionLogged = false;
+        confirmedCount = 0;
+        missedCount = 0;
+        replanDue = false;
+        plannedAt = 0;
+        returns = 0;
+        verifyClock.Restart();
         failures = 0;
         attempts.Clear();
         doubtful = null;
@@ -212,7 +267,7 @@ public sealed class Autopilot : IDisposable
                 BeginRun(player.Position);
                 break;
             case LeapPhase.Running:
-                UpdateRunning();
+                UpdateRunning(player.Position);
                 break;
             case LeapPhase.Recovering:
                 UpdateRecovering(player.Position);
@@ -311,6 +366,10 @@ public sealed class Autopilot : IDisposable
         var (current, budget, done) = (planner!, RemainingSeconds - ReserveSeconds, collected.ToHashSet());
         var suspect = doubtful;
         doubtful = null;
+
+        // 没拿到的都会排进这次规划，不用再为它们重算。
+        replanDue = false;
+        plannedAt = verifyClock.Elapsed.TotalSeconds;
         planning = Task.Run(() =>
         {
             if (suspect is var (trophy, jump) && current.Plan(position, done.Append(trophy).ToHashSet(), budget) is { } without && !RoutePlanner.Repeats(without, jump))
@@ -352,15 +411,38 @@ public sealed class Autopilot : IDisposable
         noRoute.Reset();
         Route = route;
         Journal.Write($"路线：{route.Trophies.Count} 个奖牌，终点 {route.ReachesGoal}，{route.Jumps} 跳，约 {route.Seconds:F0} 秒；剩余 {RemainingSeconds:F0} 秒（{(CourseReader.TimeLeft is null ? "推算" : "游戏倒计时")}）");
-        runner.Start(route.Legs, speed, $"leap{content}-{failures:D2}");
-        Enter(LeapPhase.Running, route.ReachesGoal ? "正在跑" : "正在跑（这条路线到不了终点）");
+        // 回去再拿不算失误，另起一个文件名，免得盖掉前面的轨迹。
+        runner.Start(route.Legs, speed, $"leap{content}-{failures:D2}{(returns > 0 ? $"-r{returns}" : string.Empty)}");
+        Enter(LeapPhase.Running, RunningMessage(route));
     }
 
-    private void UpdateRunning()
+    private static string RunningMessage(Route route) => route.ReachesGoal ? "正在跑" : "正在跑（这条路线到不了终点）";
+
+    private void UpdateRunning(Vector3 position)
     {
+        if (HoldForConfirm(position))
+        {
+            runner.Hold();
+            return;
+        }
+
+        if (replanDue && runner.Current is Leg.Walk && !Jumping)
+        {
+            replanDue = false;
+
+            // 剩下的时间要够重新跑完整条路线，不然可能连终点都到不了；这种情况留到跑完再说。
+            if (RemainingSeconds - ReserveSeconds > Route!.Seconds && GoBack())
+                return;
+        }
+
         runner.Update();
         switch (runner.State)
         {
+            // 最后碰到的奖牌还没有结果，等它确认或超时。
+            case RunState.Done when pending.Count > 0:
+                break;
+            case RunState.Done when RemainingSeconds > ReserveSeconds + ReturnSeconds && GoBack():
+                break;
             case RunState.Done when Route!.ReachesGoal:
                 Enter(LeapPhase.Chest, "到达终点，正在开宝箱");
                 chestClock.Reset();
@@ -373,7 +455,8 @@ public sealed class Autopilot : IDisposable
                 if (runner.Current is Leg.Jump jump)
                 {
                     planner!.ReportFailure(jump);
-                    var next = Route!.Trophies.FirstOrDefault(index => !collected.Contains(index), -1);
+                    // 已经碰过的不是这一跳要去拿的：等确认的，和没记上、还没专门回去拿的。
+                    var next = Route!.Trophies.FirstOrDefault(index => !collected.Contains(index) && !pending.ContainsKey(index) && (!missed.Contains(index) || retried.Contains(index)), -1);
                     attempts[next] = attempts.GetValueOrDefault(next) + 1;
                     if (next >= 0 && attempts[next] >= TrophyAttempts)
                         doubtful = (next, jump);
@@ -394,6 +477,61 @@ public sealed class Autopilot : IDisposable
                 Enter(LeapPhase.Recovering, $"{runner.Failure}，重新规划");
                 break;
         }
+    }
+
+    /// <summary>站在等确认的奖牌上时返回 true：这一帧停着，不往前跑。</summary>
+    private bool HoldForConfirm(Vector3 position)
+    {
+        if (verifying && runner.Current is Leg.Walk && !Jumping)
+        {
+            foreach (var index in pending.Keys.Order().ToList())
+            {
+                if (!Touches(Course!.Trophies[index], position, HoldReach))
+                    continue;
+
+                var now = verifyClock.Elapsed.TotalSeconds;
+                if (holding is not { } hold || hold.Trophy != index)
+                {
+                    holding = (index, now);
+                    Message = "等游戏确认奖牌";
+                    Journal.Write($"停在奖牌 {index} 上等确认");
+                    return true;
+                }
+
+                if (now - hold.Since <= HoldSeconds)
+                    return true;
+
+                // 人就站在圈里，原地重算没用，留到跑完再回来。
+                Miss(index);
+                if (!verifying)
+                    break;
+            }
+        }
+
+        if (holding is not null)
+        {
+            holding = null;
+            Message = RunningMessage(Route!);
+        }
+
+        return false;
+    }
+
+    /// <summary>有没记上、还没专门回去过的奖牌就重新规划，每个只回去一次。</summary>
+    private bool GoBack()
+    {
+        var targets = missed.Where(index => !retried.Contains(index) && attempts.GetValueOrDefault(index) < TrophyAttempts).ToList();
+        if (targets.Count == 0)
+            return false;
+
+        runner.Cancel();
+        retried.UnionWith(targets);
+        inside.ExceptWith(targets);
+        replanDue = false;
+        returns++;
+        still.Restart();
+        Enter(LeapPhase.Recovering, "奖牌没记上，回去再拿");
+        return true;
     }
 
     private void UpdateRecovering(Vector3 position)
@@ -472,14 +610,143 @@ public sealed class Autopilot : IDisposable
         if (Course is null)
             return;
 
+        if (verifying)
+            ReadHeld(Course.Trophies, position);
+
         for (var i = 0; i < Course.Trophies.Count; i++)
         {
             var trophy = Course.Trophies[i];
-            var offset = trophy.Position - position;
-            if (new Vector2(offset.X, offset.Z).Length() <= trophy.Radius + PickupTolerance && MathF.Abs(offset.Y) <= PickupHeight && collected.Add(i))
+            if (!Touches(trophy, position, trophy.Radius + PickupTolerance))
+            {
+                inside.Remove(i);
+                continue;
+            }
+
+            var entered = inside.Add(i);
+            if (collected.Contains(i) || pending.ContainsKey(i) || missed.Contains(i) && !entered)
+                continue;
+
+            if (!verifying || lastHeld is null)
+            {
+                if (!positionLogged && verifying)
+                    Journal.Write("读不到游戏里的持有数，按位置判断");
+
+                positionLogged = true;
+                collected.Add(i);
                 Journal.Write($"拿到奖牌 {i}（{trophy.Tier}）");
+                continue;
+            }
+
+            missed.Remove(i);
+            pending[i] = verifyClock.Elapsed.TotalSeconds;
+            Journal.Write($"碰到奖牌 {i}（{trophy.Tier}），等游戏确认");
+        }
+
+        // 后台规划时会读放弃名单，等它算完再处理超时。
+        if (Phase == LeapPhase.Planning)
+            return;
+
+        foreach (var (index, since) in pending.ToList())
+        {
+            if (index == holding?.Trophy || verifyClock.Elapsed.TotalSeconds - since <= ConfirmSeconds)
+                continue;
+
+            // 碰到之后又规划过的话，现在的路线里已经排了它。
+            replanDue |= since >= plannedAt;
+            Miss(index);
+            if (!verifying)
+                return;
         }
     }
+
+    /// <summary>游戏里的持有数多了几个，就确认几个奖牌。</summary>
+    private void ReadHeld(IReadOnlyList<Trophy> trophies, Vector3 position)
+    {
+        if (CourseReader.Held(trophies) is not { } held)
+            return;
+
+        if (lastHeld is not { } before)
+        {
+            // 中途启动时可能已经拿过几个，所以第一次读到的只当基准。
+            Journal.Write($"持有数：金 {held.Gold}/{Total(TrophyTier.Gold)} 银 {held.Silver}/{Total(TrophyTier.Silver)} 铜 {held.Bronze}/{Total(TrophyTier.Bronze)}");
+            lastHeld = held;
+            return;
+        }
+
+        lastHeld = held;
+        Confirm(TrophyTier.Gold, held.Gold - before.Gold);
+        Confirm(TrophyTier.Silver, held.Silver - before.Silver);
+        Confirm(TrophyTier.Bronze, held.Bronze - before.Bronze);
+
+        int Total(TrophyTier tier) => trophies.Count(trophy => trophy.Tier == tier);
+
+        void Confirm(TrophyTier tier, int gained)
+        {
+            for (; gained > 0; gained--)
+            {
+                confirmedCount++;
+                var waiting = pending.Where(item => trophies[item.Key].Tier == tier).OrderBy(static item => item.Value).Select(static item => (int?)item.Key).FirstOrDefault();
+                if (waiting is { } touched)
+                {
+                    Journal.Write($"确认奖牌 {touched}（{tier}），用了 {(verifyClock.Elapsed.TotalSeconds - pending[touched]) * 1000:F0} 毫秒");
+                    Collect(touched);
+                    continue;
+                }
+
+                // 没有在等的：可能是确认来得太晚（先算刚才没记上的），或者没进判定范围就拿到了，算最近的那个。
+                var nearest = Enumerable.Range(0, trophies.Count).Where(index => trophies[index].Tier == tier && !collected.Contains(index))
+                    .OrderByDescending(missed.Contains)
+                    .ThenBy(index => Vector3.Distance(trophies[index].Position, position)).Select(static index => (int?)index).FirstOrDefault();
+                if (nearest is not { } closest)
+                    return;
+
+                Journal.Write($"确认奖牌 {closest}（{tier}），没有在等的，取最近的一个，距离 {Vector3.Distance(trophies[closest].Position, position):F1} 米");
+                Collect(closest);
+            }
+        }
+
+        void Collect(int index)
+        {
+            pending.Remove(index);
+            missed.Remove(index);
+            collected.Add(index);
+        }
+    }
+
+    /// <summary>碰到了但游戏没记上。</summary>
+    private void Miss(int index)
+    {
+        pending.Remove(index);
+        missed.Add(index);
+        missedCount++;
+        attempts[index] = attempts.GetValueOrDefault(index) + 1;
+        Journal.Write($"奖牌 {index} 碰到了但游戏没记上");
+        if (confirmedCount == 0 && missedCount >= MaxUnconfirmed)
+        {
+            verifying = false;
+            collected.UnionWith(pending.Keys);
+            collected.UnionWith(missed);
+            pending.Clear();
+            missed.Clear();
+            replanDue = false;
+            Journal.Write("游戏里的持有数没在更新，改回按位置判断");
+            return;
+        }
+
+        if (attempts[index] >= TrophyAttempts)
+        {
+            planner?.GiveUp(index);
+            Journal.Write($"奖牌 {index} 试了 {attempts[index]} 次都没拿到，放弃它");
+        }
+    }
+
+    private static bool Touches(Trophy trophy, Vector3 position, float reach)
+    {
+        var offset = trophy.Position - position;
+        return new Vector2(offset.X, offset.Z).Length() <= reach && MathF.Abs(offset.Y) <= PickupHeight;
+    }
+
+    private static bool Jumping => Plugin.Condition[ConditionFlag.Jumping] || Plugin.Condition[ConditionFlag.Jumping61];
 
     /// <summary>有「慢跑」状态时跑得更快；落点要按实际速度算。</summary>
     private static float CurrentSpeed() =>
@@ -489,6 +756,7 @@ public sealed class Autopilot : IDisposable
     {
         Phase = phase;
         Message = message;
+        holding = null;
         phaseClock.Restart();
         Journal.Write($"[{phase}] {message}");
     }

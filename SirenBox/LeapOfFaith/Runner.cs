@@ -167,6 +167,29 @@ public sealed class Runner(Movement movement)
         }
     }
 
+    /// <summary>原地停一帧，代替 <see cref="Update"/>；停留的时间不算进走路的卡住和超时。</summary>
+    public void Hold()
+    {
+        if (State != RunState.Running || Plugin.Objects.LocalPlayer is not { } player)
+            return;
+
+        movement.Drive(null);
+        var now = recorder.Elapsed;
+        var position = player.Position;
+        if (previousTime >= 0 && now > previousTime)
+        {
+            var frame = now - previousTime;
+            legStarted += frame;
+            stuckSince += frame;
+            moving = new Vector2(position.X - previous.X, position.Z - previous.Z) / (float)frame;
+            Speed = moving.Length();
+        }
+
+        previous = lastGrounded = position;
+        previousTime = now;
+        recorder.Sample(position, player.Rotation, "hold");
+    }
+
     private static bool Jumping => Plugin.Condition[ConditionFlag.Jumping] || Plugin.Condition[ConditionFlag.Jumping61];
 
     private void UpdateWalk(Leg.Walk walk, Vector3 position, double now)

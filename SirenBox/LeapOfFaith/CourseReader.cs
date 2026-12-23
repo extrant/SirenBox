@@ -24,6 +24,8 @@ public static unsafe class CourseReader
     private const int PageSize = 0x1000;
     private const int MinTableRun = 3;
     private const int DirectorScanBytes = 0x2000;
+    private const int MinTodos = 3;
+    private const int MaxTodos = 16;
 
     /// <summary>奖牌表里等级字节在编号之前 17 字节（和服务端发来的包布局相同）。</summary>
     private const int TierBytesBeforeTable = 17;
@@ -154,6 +156,37 @@ public static unsafe class CourseReader
             var seconds = framework->DirectorModule.ActiveContentDirector->ContentTimeLeft;
             return seconds is > 0 and <= 3600 ? seconds : null;
         }
+    }
+
+    /// <summary>任务情报里金、银、铜三行的“持有数”；读不到或对不上时为空。</summary>
+    /// <remarks>不写死是第几行：连续三行的总数正好等于这一局金、银、铜的个数才算找到。</remarks>
+    public static (int Gold, int Silver, int Bronze)? Held(IReadOnlyList<Trophy> trophies)
+    {
+        var framework = EventFramework.Instance();
+        if (framework == null || HasStaleDirectors || framework->DirectorModule.ActiveContentDirector == null)
+            return null;
+
+        var (gold, silver, bronze) = (Total(TrophyTier.Gold), Total(TrophyTier.Silver), Total(TrophyTier.Bronze));
+        if (gold == 0 || silver == 0 || bronze == 0)
+            return null;
+
+        ref var todos = ref ((Director*)framework->DirectorModule.ActiveContentDirector)->DirectorTodos;
+        var count = todos.LongCount;
+        if (count is < MinTodos or > MaxTodos)
+            return null;
+
+        for (var i = 0; i + 2 < count; i++)
+        {
+            if (Current(ref todos[i], gold) is { } g && Current(ref todos[i + 1], silver) is { } s && Current(ref todos[i + 2], bronze) is { } b)
+                return (g, s, b);
+        }
+
+        return null;
+
+        int Total(TrophyTier tier) => trophies.Count(trophy => trophy.Tier == tier);
+
+        static int? Current(ref DirectorTodo todo, int needed) =>
+            todo.Enabled && todo.NeededCount == needed && todo.CurrentCount >= 0 && todo.CurrentCount <= needed ? (int)todo.CurrentCount : null;
     }
 
     /// <summary>读不出关卡时，说明缺的是哪一项。</summary>
