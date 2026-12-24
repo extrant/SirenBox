@@ -125,6 +125,7 @@ public sealed class LeapModule : Module
             case "status":
                 // 调试：把当前状态写进日志文件。
                 Journal.Write($"副本 {CourseReader.ContentId}；{CourseReader.Describe()}；{autopilot.Phase} {autopilot.Message}；报名 {signup?.Describe()}");
+                CourseReader.Dump();
                 return true;
             default:
                 return false;

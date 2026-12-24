@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using SirenBox.LeapOfFaith.Nav;
@@ -197,6 +198,96 @@ public static unsafe class CourseReader
 
         var candidates = layout.Ranges.Where(static item => item.Scale.X < 1f).Select(static item => item.Id).ToHashSet();
         return $"判定圈 {layout.Ranges.Count}，候选点 {candidates.Count}，奖牌表 {FindTrophyTable(candidates).Count}，副本对象 {DirectorCount}";
+    }
+
+    /// <summary>排查“读不到关卡数据”：把图层、已生成的奖牌和副本数据里像编号的值写进日志。只读，不影响跑图。</summary>
+    public static void Dump()
+    {
+        const int MaxHits = 64;
+        const uint IdSlack = 0x400;
+        const uint MaxOffset = 0x40;
+
+        Journal.Write($"[诊断] 副本 {ContentId}，区域 {GameMain.Instance()->CurrentTerritoryTypeId}，副本对象 {DirectorCount}");
+        if (ReadLayout() is not { } layout)
+        {
+            Journal.Write("[诊断] 图层未加载");
+            return;
+        }
+
+        foreach (var range in layout.Ranges.OrderBy(static item => item.Id))
+            Journal.Write(string.Create(CultureInfo.InvariantCulture, $"[诊断] 判定圈 {range.Id} 大小 {range.Scale.X:F2} 位置 {range.Position.X:F2} {range.Position.Y:F2} {range.Position.Z:F2}"));
+
+        var candidates = layout.Ranges.Where(static item => item.Scale.X < 1f).ToList();
+        var ids = candidates.Select(static item => item.Id).ToHashSet();
+        if (ids.Count == 0)
+        {
+            Journal.Write("[诊断] 没有候选点");
+            return;
+        }
+
+        var (low, high) = (ids.Min(), ids.Max());
+        Journal.Write($"[诊断] 候选点 {ids.Count} 个，编号 {low}–{high}（0x{low:X}–0x{high:X}）");
+
+        var spawned = 0;
+        foreach (var item in Plugin.Objects)
+        {
+            if (item.BaseId is not (GoldTrophy or SilverTrophy or BronzeTrophy))
+                continue;
+
+            spawned++;
+            var layoutId = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)item.Address)->LayoutId;
+            var nearest = candidates.MinBy(candidate => Vector3.Distance(candidate.Position, item.Position));
+            Journal.Write(string.Create(CultureInfo.InvariantCulture, $"[诊断] 奖牌物件 {item.BaseId} 图层编号 {layoutId} 位置 {item.Position.X:F2} {item.Position.Y:F2} {item.Position.Z:F2}；最近候选点 {nearest.Id} 距离 {Vector3.Distance(nearest.Position, item.Position):F2}，编号差 {(long)layoutId - nearest.Id}"));
+        }
+
+        Journal.Write($"[诊断] 已生成的奖牌物件 {spawned} 个");
+
+        var framework = EventFramework.Instance();
+        if (framework == null || framework->DirectorModule.ActiveContentDirector == null)
+        {
+            Journal.Write("[诊断] 当前副本数据：空");
+            return;
+        }
+
+        var director = (nint)framework->DirectorModule.ActiveContentDirector;
+        var bytes = ReadGuarded(director, DirectorScanBytes);
+        Journal.Write($"[诊断] 当前副本数据：虚表在游戏模块 +0x{*(nint*)director - Plugin.SigScanner.Module.BaseAddress:X}，读到 0x{bytes.Length:X} / 0x{DirectorScanBytes:X} 字节");
+
+        var hits = 0;
+        for (var offset = 0; offset + sizeof(uint) <= bytes.Length && hits < MaxHits; offset++)
+        {
+            var value = BitConverter.ToUInt32(bytes, offset);
+            if (value < low - IdSlack || value > high + IdSlack)
+                continue;
+
+            hits++;
+            Journal.Write($"[诊断] +0x{offset:X4} = {value}（比最小候选点 {(long)value - low:+0;-0;0}{(offset % sizeof(uint) == 0 ? string.Empty : "，没有按 4 字节对齐")}）");
+        }
+
+        Journal.Write($"[诊断] 编号附近的值 {hits} 个{(hits == MaxHits ? "（只列前 64 个）" : string.Empty)}");
+
+        var words = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan(0, bytes.Length & ~3));
+        List<(uint Offset, int Length, int Start)> runs = [];
+        for (uint k = 0; k <= MaxOffset; k++)
+        {
+            var best = (Start: 0, Length: 0);
+            for (var i = 0; i < words.Length; i++)
+            {
+                var length = 0;
+                while (i + length < words.Length && ids.Contains(words[i + length] - k))
+                    length++;
+
+                if (length > best.Length)
+                    best = (i, length);
+
+                i += length;
+            }
+
+            runs.Add((k, best.Length, best.Start * sizeof(uint)));
+        }
+
+        foreach (var run in runs.OrderByDescending(static run => run.Length).Take(3))
+            Journal.Write($"[诊断] 编号偏移 0x{run.Offset:X}：最长连续 {run.Length} 个，起点 +0x{run.Start:X4}");
     }
 
     private static Trophy ToTrophy(LayoutItem item, TrophyTier tier) => new(item.Id, tier, item.Position, item.Scale.X);

@@ -298,7 +298,10 @@ public sealed class Autopilot : IDisposable
         {
             quiet.Reset();
             if (phaseClock.Elapsed.TotalSeconds > LoadTimeout)
+            {
+                CourseReader.Dump();
                 Stop($"读不到关卡数据：{CourseReader.Describe()}");
+            }
 
             return;
         }
