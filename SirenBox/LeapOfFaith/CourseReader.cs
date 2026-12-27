@@ -11,7 +11,8 @@ namespace SirenBox.LeapOfFaith;
 /// <summary>读出当前这一局的奖牌、终点和机关。</summary>
 /// <remarks>
 /// 客户端只生成附近约 100 米内的奖牌，但开局时会收到一张完整的奖牌表（等级 + 图层编号）并存在副本数据里。
-/// 图层编号减去固定偏移就是关卡图层里的候选点，坐标从那里取，所以一进场就知道全部 10 个奖牌的位置。
+/// 表里的图层编号和关卡图层里的候选点编号差 0x10，坐标从候选点取，所以一进场就知道全部 10 个奖牌的位置。
+/// 差的方向每关不同（多数关是候选点 + 0x10，607 是候选点 − 0x10），由 <see cref="TrophyTable"/> 两边都试。
 /// </remarks>
 public static unsafe class CourseReader
 {
@@ -20,7 +21,6 @@ public static unsafe class CourseReader
     public const uint BronzeTrophy = 2009590;
     public const uint GoalChest = 2009601;
 
-    private const uint TrophyLayoutOffset = 0x10;
     private const nint CurrentProcess = -1;
     private const int PageSize = 0x1000;
     private const int MinTableRun = 3;
@@ -205,7 +205,7 @@ public static unsafe class CourseReader
     {
         const int MaxHits = 64;
         const uint IdSlack = 0x400;
-        const uint MaxOffset = 0x40;
+        const int MaxOffset = 0x40;
 
         Journal.Write($"[诊断] 副本 {ContentId}，区域 {GameMain.Instance()->CurrentTerritoryTypeId}，副本对象 {DirectorCount}");
         if (ReadLayout() is not { } layout)
@@ -267,27 +267,20 @@ public static unsafe class CourseReader
         Journal.Write($"[诊断] 编号附近的值 {hits} 个{(hits == MaxHits ? "（只列前 64 个）" : string.Empty)}");
 
         var words = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan(0, bytes.Length & ~3));
-        List<(uint Offset, int Length, int Start)> runs = [];
-        for (uint k = 0; k <= MaxOffset; k++)
+        List<(int Offset, int Length, int Start)> runs = [];
+        for (var k = -MaxOffset; k <= MaxOffset; k++)
         {
-            var best = (Start: 0, Length: 0);
-            for (var i = 0; i < words.Length; i++)
-            {
-                var length = 0;
-                while (i + length < words.Length && ids.Contains(words[i + length] - k))
-                    length++;
-
-                if (length > best.Length)
-                    best = (i, length);
-
-                i += length;
-            }
-
+            var best = TrophyTable.LongestRun(words, ids, k);
             runs.Add((k, best.Length, best.Start * sizeof(uint)));
         }
 
-        foreach (var run in runs.OrderByDescending(static run => run.Length).Take(3))
-            Journal.Write($"[诊断] 编号偏移 0x{run.Offset:X}：最长连续 {run.Length} 个，起点 +0x{run.Start:X4}");
+        foreach (var run in runs.OrderByDescending(static run => run.Length).ThenBy(static run => Math.Abs(run.Offset)).Take(3))
+            Journal.Write($"[诊断] 编号偏移 {(run.Offset < 0 ? "-" : "+")}0x{Math.Abs(run.Offset):X}：最长连续 {run.Length} 个，起点 +0x{run.Start:X4}");
+
+        var chosen = TrophyTable.Find(words, ids, MinTableRun);
+        Journal.Write(chosen.Length == 0
+            ? "[诊断] 奖牌表：没找到"
+            : $"[诊断] 奖牌表：起点 +0x{chosen.Start * sizeof(uint):X4}，{chosen.Length} 个，编号差 {chosen.Delta:+0;-0}");
     }
 
     private static Trophy ToTrophy(LayoutItem item, TrophyTier tier) => new(item.Id, tier, item.Position, item.Scale.X);
@@ -303,27 +296,17 @@ public static unsafe class CourseReader
         // 实际对象比公开的结构体大，按带保护的方式读，读到哪算哪。
         var bytes = ReadGuarded((nint)framework->DirectorModule.ActiveContentDirector, DirectorScanBytes);
         var words = MemoryMarshal.Cast<byte, uint>(bytes.AsSpan(0, bytes.Length & ~3));
-        var best = (Start: 0, Length: 0);
-        for (var i = 0; i < words.Length; i++)
-        {
-            var length = 0;
-            while (i + length < words.Length && candidates.Contains(words[i + length] - TrophyLayoutOffset))
-                length++;
-
-            if (length > best.Length)
-                best = (i, length);
-
-            i += length;
-        }
-
-        if (best.Length < MinTableRun)
+        var best = TrophyTable.Find(words, candidates, MinTableRun);
+        if (best.Length == 0)
             return table;
 
+        // 等级字节的位置只看表在哪，和编号差的方向无关。
         var tiers = best.Start * sizeof(uint) - TierBytesBeforeTable;
         for (var i = 0; i < best.Length; i++)
         {
             var tier = tiers >= 0 ? (TrophyTier)bytes[tiers + i] : TrophyTier.Bronze;
-            table.Add((words[best.Start + i] - TrophyLayoutOffset, Enum.IsDefined(tier) ? tier : TrophyTier.Bronze));
+            if (TrophyTable.ToCandidate(words[best.Start + i], best.Delta, candidates) is { } id)
+                table.Add((id, Enum.IsDefined(tier) ? tier : TrophyTier.Bronze));
         }
 
         return table;
